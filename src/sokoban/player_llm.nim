@@ -21,7 +21,7 @@ type
 
 proc newLlmClient*(): LlmClient =
   result = LlmClient(
-    model: getEnv("COWORLD_LLM_MODEL", "anthropic/claude-haiku-4.5"),
+    model: getEnv("COWORLD_LLM_MODEL", "anthropic/claude-haiku-5.5"),
     temperature: getEnv("COWORLD_LLM_TEMPERATURE", "1").parseFloat(),
     maxOutputTokens: getEnv("PLAYER_MAX_OUTPUT_TOKENS", "900").parseInt())
   if classify(result.temperature) in {fcNan, fcInf, fcNegInf} or
@@ -43,9 +43,13 @@ proc requestFor*(client: LlmClient, system, user: string,
   result.headers["content-type"] = "application/json"
   result.headers["anthropic-version"] = AnthropicVersion
   result.headers["X-Coworld-Player-Slot"] = $slot
-  result.body = $(%*{"model": client.model,
-    "max_tokens": client.maxOutputTokens, "temperature": client.temperature,
-    "system": system, "messages": [{"role": "user", "content": user}]})
+  var body = %*{"model": client.model, "max_tokens": client.maxOutputTokens,
+    "system": system, "messages": [{"role": "user", "content": user}]}
+  # Temperature 1 is the provider default. Leaving it out lets the sidecar
+  # route models that reject the parameter (Claude Haiku 5.5).
+  if client.temperature != 1:
+    body["temperature"] = %client.temperature
+  result.body = $body
 
 proc textOf*(client: LlmClient, response: NativeHttpResponse): string =
   client.lastAttempt.latencyMs = response.latencyMs
@@ -146,7 +150,7 @@ proc textOf*(client: LlmClient, response: NativeHttpResponse): string =
     if sampling.kind != JObject or sampling["prompt_token_ids"].kind != JArray or
         sampling["completion_token_ids"].kind != JArray or sampling["stop_reason"].kind != JString:
       raise newException(LlmError, "native sampling evidence violates the token schema")
-    let requestTemperature = client.lastAttempt.request["temperature"].getFloat()
+    let requestTemperature = client.lastAttempt.request{"temperature"}.getFloat(1.0)
     if not sampling.hasKey("sampling") or sampling["sampling"].kind != JString:
       raise newException(LlmError, "native sampling evidence requires its declared mode")
     case sampling["sampling"].getStr()

@@ -4,6 +4,20 @@ include "../src/sokoban/player_llm"
 
 block:
   putEnv("COWORLD_LLM_ENDPOINT", "http://127.0.0.1:9100/")
+  delEnv("COWORLD_LLM_MODEL")
+  delEnv("COWORLD_LLM_TEMPERATURE")
+  let client = newLlmClient()
+  doAssert client.model == "anthropic/claude-haiku-5.5"
+  let body = parseJson(client.requestFor("rules", "private view", 0).body)
+  doAssert body["model"].getStr() == "anthropic/claude-haiku-5.5"
+  for key in ["temperature", "top_p", "thinking", "output_config"]:
+    doAssert not body.hasKey(key)
+  client.temperature = 0.4
+  doAssert parseJson(client.requestFor("rules", "private view", 0).body)["temperature"].getFloat() == 0.4
+  echo "hosted sidecar default model and sampling parameters passed"
+
+block:
+  putEnv("COWORLD_LLM_ENDPOINT", "http://127.0.0.1:9100/")
   putEnv("COWORLD_LLM_MODEL", "anthropic/claude-sonnet-4.6")
   putEnv("AWS_ENDPOINT_URL_BEDROCK_RUNTIME", "http://retired.invalid")
   putEnv("ANTHROPIC_API_KEY", "local-key-must-not-be-used")
